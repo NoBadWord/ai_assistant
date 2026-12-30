@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ИИ-ассистент</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<div class="app">
+
+  <header class="topbar">
+    <div class="topbar__brand">
+      <span class="topbar__mark">AI</span>
+      <span class="topbar__title">Компьютерный ИИ-ассистент</span>
+    </div>
+    <div class="topbar__right">
+      <div class="status" id="status">
+        <span class="status__dot" id="statusDot"></span>
+        <span id="statusText">проверка соединения…</span>
+      </div>
+      <button class="icon-btn" id="settingsBtn" type="button"
+              title="Настройки: ключ, модель, база знаний" aria-label="Настройки">⚙</button>
+    </div>
+  </header>
+
+  <div class="layout">
+
+    <aside class="sidebar">
+
+      <!-- 1. Источник модели — только переключатель, всё остальное в настройках -->
+      <section class="sidebar__block">
+        <div class="field">
+          <div class="field__label-row">
+            <span class="field__label">Источник модели</span>
+            <span class="tip" tabindex="0" data-tip="Облачная — Google Gemini по API-ключу. Локальная — Ollama на этом компьютере. Этот же переключатель есть в настройках (⚙ в шапке) — выбор в одном месте меняет и в другом.">?</span>
+          </div>
+          <select id="providerSelect" class="field__input">
+            <option value="cloud">Облачная (Google Gemini)</option>
+            <option value="ollama">Локальная (Ollama)</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- 2. База знаний: загрузка + список документов -->
+      <section class="sidebar__block sidebar__block--grow panel" id="kbSettings">
+        <div class="kb-head">
+          <span class="kb-head__label">База знаний</span>
+          <span class="tip" tabindex="0" data-tip="Документы из базы знаний подмешиваются в ответы модели. Галочка у документа включает его в поиск — выключенные документы остаются в списке, но в поиск не попадают.">?</span>
+          <div class="kb-head__actions">
+            <button class="btn btn--ghost btn--tiny" id="reindexDocs" type="button"
+                    title="Пересобрать индекс базы знаний текущей моделью эмбеддингов. Нужно, если вы сменили модель эмбеддингов: векторы разных моделей имеют разную размерность и в одном индексе не смешиваются. Файлы заново загружать не нужно — текст берётся из базы.">Переиндексировать</button>
+          </div>
+        </div>
+
+        <div class="dropzone" id="dropZone" tabindex="0" role="button"
+             aria-label="Загрузить документ в базу знаний">
+          <div class="dropzone__icon" aria-hidden="true">⬆</div>
+          <div class="dropzone__text">
+            Перетащите файл сюда<br>
+            <button class="linklike" id="chooseFileBtn" type="button">или выберите файл</button>
+          </div>
+          <div class="dropzone__hint">.txt · .md · .pdf · .docx</div>
+          <input type="file" id="docFile" class="visually-hidden"
+                 accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+        </div>
+        <p class="upload-status" id="uploadHint" role="status"></p>
+
+        <div class="kb-head">
+          <span class="kb-head__label">Документы</span>
+          <div class="kb-head__actions">
+            <button class="btn btn--ghost btn--tiny" id="enableAllDocs" type="button">Включить все</button>
+            <button class="btn btn--ghost btn--tiny" id="disableAllDocs" type="button">Отключить все</button>
+          </div>
+        </div>
+        <p class="kb-status" id="kbStatus"></p>
+
+        <div class="kb-list" id="kbList">
+          <p class="kb-list__empty">В базе знаний пока нет документов.</p>
+        </div>
+      </section>
+
+      <!-- 3. Диалоги — закреплён внизу, виден без прокрутки сайдбара -->
+      <section class="sidebar__block sidebar__block--dialogs">
+        <div class="field-group__header">
+          <span class="field-group__label" id="convListLabel">Диалоги</span>
+          <button class="btn btn--ghost" id="newChatBtn" type="button" title="Новый диалог">+</button>
+        </div>
+        <div class="conv-filter" id="convFilter">
+          <button class="conv-filter__btn is-active" type="button" data-filter="chat">Чат</button>
+          <button class="conv-filter__btn" type="button" data-filter="check">Проверки</button>
+          <button class="conv-filter__btn" type="button" data-filter="report">Отчёты</button>
+          <button class="conv-filter__btn" type="button" data-filter="all">Все</button>
+        </div>
+        <div class="conv-list" id="convList">
+          <p class="conv-list__empty">Пока нет сохранённых диалогов.</p>
+        </div>
+      </section>
+
+    </aside>
+
+    <main class="chat">
+
+      <div class="tabs">
+        <button class="tab is-active" type="button" data-tab="chat">Чат</button>
+        <button class="tab" type="button" data-tab="check">Проверка документа</button>
+        <button class="tab" type="button" data-tab="report">Отчёт по документу</button>
+      </div>
+
+      <section class="tab-panel" id="panelChat">
+
+      <div class="chat__log" id="chatLog">
+        <div class="empty-state">
+          <p>Диалог пуст. Отправьте первый запрос — или откройте «Проверка документа».</p>
+        </div>
+      </div>
+
+      <form class="composer" id="composer">
+        <textarea
+          id="messageInput"
+          class="composer__input"
+          placeholder="Введите текстовый запрос к модели…"
+          rows="1"
+          required
+        ></textarea>
+        <button type="submit" class="btn btn--primary" id="sendBtn">Отправить</button>
+      </form>
+
+      </section>
+
+      <section class="tab-panel" id="panelCheck" hidden>
+
+        <div class="check">
+
+          <div class="check__card">
+            <div class="check__card-title">
+              Проверка документа на соответствие требованиям
+              <span class="tip" tabindex="0" data-tip="Агент возьмёт проверяемые требования из документов-критериев (методичка, ГОСТ, ТЗ, регламент), сопоставит их с проверяемым документом и выдаст таблицу соответствия с оценкой и списком действий.">?</span>
+            </div>
+            <p class="field__hint">
+              Выберите проверяемый документ и отметьте документы-критерии — по ним
+              агент сформулирует требования.
+            </p>
+
+            <label class="field">
+              <span class="field__label">Документ на проверку</span>
+              <select id="checkTarget" class="field__input"></select>
+            </label>
+
+            <div class="field">
+              <div class="field__label-row">
+                <span class="field__label">Документы-критерии</span>
+                <span class="tip" tabindex="0" data-tip="Методичка, ГОСТ, ТЗ или регламент, по которому проверяется документ. Можно выбрать несколько. Проверяемый документ в список критериев попасть не может.">?</span>
+              </div>
+              <div class="check__criteria" id="checkCriteria"></div>
+            </div>
+
+            <label class="field">
+              <span class="field__label">Уточнения к проверке (необязательно)</span>
+              <textarea id="checkInstruction" class="field__input field__input--grow" rows="1"
+                        placeholder="Например: проверь только структуру, приложения не учитывай"></textarea>
+            </label>
+
+            <div class="check__actions">
+              <button class="btn btn--primary" id="runCheck" type="button" disabled>Запустить проверку</button>
+              <button class="btn btn--secondary" id="stopCheck" type="button" hidden>Остановить</button>
+            </div>
+            <p class="field__hint" id="checkHint"></p>
+          </div>
+
+          <div class="check__progress" id="checkProgress" hidden>
+            <div class="check__status" id="checkStatus"></div>
+            <div class="check__requirements" id="checkRequirements"></div>
+          </div>
+
+          <div class="check__result" id="checkResult"></div>
+
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panelReport" hidden>
+
+        <div class="check">
+
+          <div class="check__card">
+            <div class="check__card-title">
+              Отчёт по документу
+              <span class="tip" tabindex="0" data-tip="Анализатор разберёт выбранный документ по разделам: построит карту разделов, выпишет ключевые тезисы каждого раздела с цитатами и номерами страниц, соберёт нормативные пункты («должен», «необходимо») и напишет резюме. Цитаты проверяются по исходному тексту — непроверенные помечаются.">?</span>
+            </div>
+            <p class="field__hint">
+              Выберите документ — отчёт покажет его структуру и содержание по разделам.
+            </p>
+
+            <label class="field">
+              <span class="field__label">Документ для разбора</span>
+              <select id="reportDocument" class="field__input"></select>
+            </label>
+
+            <label class="field">
+              <span class="field__label">Уточнения к отчёту (необязательно)</span>
+              <textarea id="reportInstruction" class="field__input field__input--grow" rows="1"
+                        placeholder="Например: выдели только требования к оформлению, приложения не учитывай"></textarea>
+            </label>
+
+            <div class="check__actions">
+              <button class="btn btn--primary" id="runReport" type="button" disabled>Построить отчёт</button>
+              <button class="btn btn--secondary" id="stopReport" type="button" hidden>Остановить</button>
+            </div>
+            <p class="field__hint" id="reportHint"></p>
+          </div>
+
+          <div class="check__progress" id="reportProgress" hidden>
+            <div class="check__status" id="reportStatus"></div>
+            <div class="check__requirements" id="reportOutline"></div>
+          </div>
+
+          <div class="check__result" id="reportResult"></div>
+
+        </div>
+      </section>
+
+    </main>
+
+  </div>
+</div>
+
+<!-- Настройки: провайдер, модель, эмбеддинги, инструкции -->
+<div class="modal" id="settingsModal" hidden>
+  <div class="modal__backdrop" id="settingsBackdrop"></div>
+  <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+
+    <header class="modal__head">
+      <h2 class="modal__title" id="settingsTitle">Настройки</h2>
+      <button class="icon-btn" id="settingsClose" type="button" aria-label="Закрыть настройки">✕</button>
+    </header>
+
+    <div class="modal__body">
+
+      <div class="modal__section">
+        <div class="field">
+          <div class="field__label-row">
+            <span class="field__label">Источник модели</span>
+            <span class="tip" tabindex="0" data-tip="Облачная — Google Gemini по API-ключу. Локальная — Ollama на этом компьютере. Переключатель продублирован в сайдбаре: выбор в одном месте меняет и в другом.">?</span>
+          </div>
+          <select id="providerSelectModal" class="field__input">
+            <option value="cloud">Облачная (Google Gemini)</option>
+            <option value="ollama">Локальная (Ollama)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <div class="field__label-row">
+            <span class="field__label">API-ключ Gemini</span>
+            <span class="tip" tabindex="0" data-tip="Ключ получают в Google AI Studio. Он используется только для запросов к модели и нигде не сохраняется — даже после перезагрузки страницы.">?</span>
+          </div>
+          <div class="field__row">
+            <input type="password" id="cloudApiKey" class="field__input" placeholder="AIza..." autocomplete="off">
+            <button class="icon-btn icon-btn--ghost" id="toggleApiKey" type="button"
+                    aria-label="Показать или скрыть ключ" title="Показать / скрыть">👁</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field__label-row">
+            <span class="field__label">Модель генерации</span>
+            <span class="tip" tabindex="0" data-tip="Для облачного провайдера — идентификатор модели Gemini (например, gemini-2.5-flash). Для локального — модель Ollama, установленная на этом компьютере.">?</span>
+          </div>
+          <input type="text" id="cloudModel" class="field__input field__input--mono" value="{{ cloud_default_model }}">
+          <div class="field__row" id="ollamaModelRow" hidden>
+            <select id="ollamaModel" class="field__input field__input--mono"></select>
+            <button class="btn btn--ghost" id="refreshModels" type="button" title="Обновить список моделей">⟳</button>
+          </div>
+          <p class="field__hint" id="ollamaHint"></p>
+        </div>
+      </div>
+
+      <div class="modal__section">
+        <div class="field">
+          <div class="field__label-row">
+            <span class="field__label">Провайдер эмбеддингов</span>
+            <span class="tip" tabindex="0" data-tip="Модель, которая превращает документы в векторы для поиска. Это всегда отдельная модель, не та, что генерирует ответы. Локально — ollama pull nomic-embed-text.">?</span>
+          </div>
+          <select id="embeddingProvider" class="field__input field__input--mono">
+            <option value="ollama" {% if embedding_default_provider == 'ollama' %}selected{% endif %}>Ollama (локально)</option>
+            <option value="cloud" {% if embedding_default_provider == 'cloud' %}selected{% endif %}>Облачный (Gemini)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="modal__section">
+        <div class="field">
+          <div class="field__label-row">
+            <span class="field__label">Инструкции модели</span>
+            <span class="tip" tabindex="0" data-tip="Свои правила поведения ассистента: как отвечать, на что опираться, чего не делать. Инструкции добавляются к системному промпту и действуют во всех чатах. Для проверки документов есть отдельное поле «Уточнения к проверке».">?</span>
+          </div>
+          <textarea id="customInstructions" class="field__input field__input--grow" rows="4"
+                    placeholder="Например: отвечай кратко и по делу; если информация есть в базе знаний — указывай источник; не предлагай то, чего нет в документах."></textarea>
+          <div class="field__row field__row--between">
+            <span class="field__hint" id="instructionsStatus">Инструкции не заданы</span>
+            <button class="btn btn--ghost btn--tiny" id="resetInstructions" type="button">Очистить</button>
+          </div>
+        </div>
+      </div>
+
+      <details class="modal__extra" id="extraSettings">
+        <summary class="modal__extra-summary">Дополнительно</summary>
+        <div class="modal__extra-body">
+
+          <div class="field">
+            <div class="field__label-row">
+              <span class="field__label">Адрес API (base URL)</span>
+              <span class="tip" tabindex="0" data-tip="Адрес Generative Language API. Меняйте, только если работаете через прокси или совместимый шлюз.">?</span>
+            </div>
+            <input type="text" id="cloudBaseUrl" class="field__input field__input--mono"
+                   value="{{ cloud_default_base_url }}">
+          </div>
+
+          <div class="field">
+            <div class="field__label-row">
+              <span class="field__label">Адрес Ollama</span>
+              <span class="tip" tabindex="0" data-tip="Адрес локального сервера Ollama. Если Ollama запущена на другой машине — укажите её адрес.">?</span>
+            </div>
+            <input type="text" id="ollamaHost" class="field__input field__input--mono"
+                   value="{{ ollama_default_host }}">
+          </div>
+
+          <div class="field">
+            <div class="field__label-row">
+              <span class="field__label">Модель эмбеддингов</span>
+              <span class="tip" tabindex="0" data-tip="Например, nomic-embed-text для Ollama или gemini-embedding-001 для облака.">?</span>
+            </div>
+            <input type="text" id="embeddingModel" class="field__input field__input--mono"
+                   value="{{ embedding_default_model_ollama if embedding_default_provider == 'ollama' else embedding_default_model_cloud }}"
+                   data-default-ollama="{{ embedding_default_model_ollama }}"
+                   data-default-cloud="{{ embedding_default_model_cloud }}">
+          </div>
+
+          <div class="field">
+            <div class="field__label-row">
+              <span class="field__label">Фрагментов для поиска (top-K)</span>
+              <span class="tip" tabindex="0" data-tip="Сколько самых похожих фрагментов передавать модели за один запрос. Для вопросов вида «найди все упоминания X» увеличьте значение или возьмите X в кавычки — тогда сработает точный поиск по всем документам.">?</span>
+            </div>
+            <input type="number" id="retrievalTopK" class="field__input field__input--mono"
+                   min="1" max="50" value="{{ retrieval_default_top_k }}">
+          </div>
+
+        </div>
+      </details>
+
+    </div>
+
+    <footer class="modal__foot">
+      <p class="modal__note">Ключ не сохраняется — он используется только для текущих запросов.</p>
+      <button class="btn btn--primary" id="settingsDone" type="button">Готово</button>
+    </footer>
+
+  </div>
+</div>
+
+<!-- Всплывающая подсказка для иконок «?» -->
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
